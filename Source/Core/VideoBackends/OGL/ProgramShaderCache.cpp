@@ -221,18 +221,70 @@ u32 ProgramShaderCache::GetUniformBufferAlignment()
   return s_ubo_align;
 }
 
+// Streams one constant block into its own aligned slice of the uniform buffer and binds it.
+static void UploadConstantBlock(StreamBuffer* stream, u32 binding, u32 align, const void* data,
+                                u32 size)
+{
+  const u32 alloc_size = Common::AlignUp(size, align);
+  auto buffer = stream->Map(alloc_size, align);
+  std::memcpy(buffer.first, data, size);
+  stream->Unmap(alloc_size);
+  glBindBufferRange(GL_UNIFORM_BUFFER, binding, stream->m_buffer, buffer.second, size);
+  ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, size);
+}
+
 void ProgramShaderCache::UploadConstants()
 {
   auto& system = Core::System::GetInstance();
   auto& pixel_shader_manager = system.GetPixelShaderManager();
   auto& vertex_shader_manager = system.GetVertexShaderManager();
   auto& geometry_shader_manager = system.GetGeometryShaderManager();
-  if (pixel_shader_manager.dirty || vertex_shader_manager.dirty || geometry_shader_manager.dirty ||
-      pixel_shader_manager.custom_constants_dirty)
+  if (!pixel_shader_manager.dirty && !vertex_shader_manager.dirty &&
+      !geometry_shader_manager.dirty && !pixel_shader_manager.custom_constants_dirty)
   {
-    const u32 custom_constants_size = static_cast<u32>(
-        Common::AlignUp(pixel_shader_manager.custom_constants.size(), s_ubo_align));
-    auto buffer = s_buffer->Map(s_ubo_buffer_size + custom_constants_size, s_ubo_align);
+    return;
+  }
+
+  const u32 custom_constants_size = static_cast<u32>(
+      Common::AlignUp(pixel_shader_manager.custom_constants.size(), s_ubo_align));
+  const u32 full_size = s_ubo_buffer_size + custom_constants_size;
+
+  // Only re-upload the blocks that changed, as the Vulkan backend does. Blocks that did not change
+  // stay bound to their previous slice, which is only safe while the stream buffer does not wrap
+  // around (wrapping lets new data overwrite those slices). So upload everything when a full set
+  // would not fit before the end of the buffer, and also when all GX blocks are dirty at once
+  // (InvalidateConstants after a utility draw, which rebinds all four binding points).
+  const bool all_dirty =
+      pixel_shader_manager.dirty && vertex_shader_manager.dirty && geometry_shader_manager.dirty;
+  const u32 aligned_offset = Common::AlignUp(s_buffer->GetCurrentOffset(), s_ubo_align);
+  if (!all_dirty && aligned_offset + full_size < s_buffer->GetSize())
+  {
+    if (pixel_shader_manager.dirty)
+    {
+      UploadConstantBlock(s_buffer.get(), 1, s_ubo_align, &pixel_shader_manager.constants,
+                          sizeof(PixelShaderConstants));
+    }
+    if (vertex_shader_manager.dirty)
+    {
+      UploadConstantBlock(s_buffer.get(), 2, s_ubo_align, &vertex_shader_manager.constants,
+                          sizeof(VertexShaderConstants));
+    }
+    if (pixel_shader_manager.custom_constants_dirty &&
+        !pixel_shader_manager.custom_constants.empty())
+    {
+      UploadConstantBlock(s_buffer.get(), 3, s_ubo_align,
+                          pixel_shader_manager.custom_constants.data(),
+                          static_cast<u32>(pixel_shader_manager.custom_constants.size()));
+    }
+    if (geometry_shader_manager.dirty)
+    {
+      UploadConstantBlock(s_buffer.get(), 4, s_ubo_align, &geometry_shader_manager.constants,
+                          sizeof(GeometryShaderConstants));
+    }
+  }
+  else
+  {
+    auto buffer = s_buffer->Map(full_size, s_ubo_align);
 
     memcpy(buffer.first, &pixel_shader_manager.constants, sizeof(PixelShaderConstants));
 
@@ -251,7 +303,7 @@ void ProgramShaderCache::UploadConstants()
     memcpy(buffer.first + size, &geometry_shader_manager.constants,
            sizeof(GeometryShaderConstants));
 
-    s_buffer->Unmap(s_ubo_buffer_size + custom_constants_size);
+    s_buffer->Unmap(full_size);
 
     glBindBufferRange(GL_UNIFORM_BUFFER, 1, s_buffer->m_buffer, buffer.second,
                       sizeof(PixelShaderConstants));
@@ -269,13 +321,13 @@ void ProgramShaderCache::UploadConstants()
     glBindBufferRange(GL_UNIFORM_BUFFER, 4, s_buffer->m_buffer, buffer.second + size,
                       sizeof(GeometryShaderConstants));
 
-    pixel_shader_manager.dirty = false;
-    vertex_shader_manager.dirty = false;
-    geometry_shader_manager.dirty = false;
-    pixel_shader_manager.custom_constants_dirty = false;
-
-    ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, s_ubo_buffer_size + custom_constants_size);
+    ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, full_size);
   }
+
+  pixel_shader_manager.dirty = false;
+  vertex_shader_manager.dirty = false;
+  geometry_shader_manager.dirty = false;
+  pixel_shader_manager.custom_constants_dirty = false;
 }
 
 void ProgramShaderCache::UploadConstants(const void* data, u32 data_size)
