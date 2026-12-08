@@ -934,6 +934,7 @@ static struct retro_core_option_v2_definition option_defs[] = {
     nullptr,
     CATEGORY_GFX_SETTINGS,
     {
+      { "0.5", "0.5x Half (320x264) for weak GPUs" },
       { "1", "1x Native (640x528)" },
       { "2", "2x Native (1280x1056) for 720p" },
       { "3", "3x Native (1920x1584) for 1080p" },

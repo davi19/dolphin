@@ -18,6 +18,9 @@
 #include "VideoCommon/VideoCommon.h"
 
 constexpr int EFB_SCALE_AUTO_INTEGRAL = 0;
+// Half of the native resolution (320x264). Below native: meant for weak GPUs (e.g. Raspberry Pi)
+// where the game is fill-rate bound. Expect some glitches in effects that rely on exact pixels.
+constexpr int EFB_SCALE_HALF = -1;
 
 enum class AspectMode : int
 {

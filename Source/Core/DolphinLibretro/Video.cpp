@@ -4,6 +4,7 @@
 #endif
 #include "DolphinLibretro/Video.h"
 
+#include <algorithm>
 #include <cassert>
 #include <memory>
 #include <sstream>
@@ -71,6 +72,22 @@ namespace Video
 static Common::DynamicLibrary d3d11_library;
 static Common::DynamicLibrary d3d12_library;
 #endif
+
+float GetEfbScaleFactor()
+{
+  // Read as double: the int parser would turn "0.5" into 0 (auto) or the default.
+  const double value =
+      Libretro::GetOption<double>(Libretro::Options::gfx_settings::EFB_SCALE, 1.0);
+  if (value > 0.0 && value < 1.0)
+    return 0.5f;
+  return std::max(1.0f, static_cast<float>(static_cast<int>(value)));
+}
+
+int GetEfbScaleSetting()
+{
+  const float factor = GetEfbScaleFactor();
+  return factor < 1.0f ? EFB_SCALE_HALF : static_cast<int>(factor);
+}
 
 int GetAdjustedBaseWidth()
 {
@@ -295,10 +312,9 @@ void ContextReset(void)
 
     Vk::SetHWRenderInterface(vulkan);
 
-    int efbScale = Libretro::Options::GetCached<int>(
-      Libretro::Options::gfx_settings::EFB_SCALE, 1);
-    Vk::SetSurfaceSize(GetAdjustedBaseWidth() * efbScale,
-                       GetAdjustedBaseHeight() * efbScale);
+    const float efbScale = GetEfbScaleFactor();
+    Vk::SetSurfaceSize(static_cast<int>(GetAdjustedBaseWidth() * efbScale),
+                       static_cast<int>(GetAdjustedBaseHeight() * efbScale));
   }
 #endif
 
@@ -306,9 +322,7 @@ void ContextReset(void)
   if (hw_render.context_type == RETRO_HW_CONTEXT_D3D11)
   {
     WindowSystemInfo wsi(WindowSystemType::Libretro, nullptr, nullptr, nullptr);
-    int efbScale = Libretro::Options::GetCached<int>(
-      Libretro::Options::gfx_settings::EFB_SCALE, 1);
-    wsi.render_surface_scale = efbScale;
+    wsi.render_surface_scale = GetEfbScaleFactor();
     g_video_backend->PrepareWindow(wsi);
 
     retro_hw_render_interface_d3d11* d3d;
@@ -387,9 +401,7 @@ void ContextReset(void)
   if (hw_render.context_type == RETRO_HW_CONTEXT_D3D12)
   {
     WindowSystemInfo wsi(WindowSystemType::Libretro, nullptr, nullptr, nullptr);
-    int efbScale = Libretro::Options::GetCached<int>(
-      Libretro::Options::gfx_settings::EFB_SCALE, 1);
-    wsi.render_surface_scale = efbScale;
+    wsi.render_surface_scale = GetEfbScaleFactor();
 
     retro_hw_render_interface_d3d12* d3d12;
     if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void**)&d3d12) || !d3d12)
@@ -484,9 +496,7 @@ bool Video_InitializeBackend()
   // If we don't do this, the ImGui overlay will be
   // really small at high internal resolutions
   // (at least in Vulkan and OpenGL).
-  int efbScale = Libretro::Options::GetCached<int>(
-    Libretro::Options::gfx_settings::EFB_SCALE, 1);
-  wsi.render_surface_scale = efbScale;
+  wsi.render_surface_scale = GetEfbScaleFactor();
 
   g_video_backend->PrepareWindow(wsi);
 

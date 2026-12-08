@@ -3,6 +3,8 @@
 
 #include "VideoCommon/FramebufferManager.h"
 
+#include <algorithm>
+#include <cmath>
 #include <fmt/format.h>
 #include <memory>
 
@@ -180,24 +182,25 @@ FramebufferManager::ConvertEFBRectangle(const MathUtil::Rectangle<int>& rc) cons
   MathUtil::Rectangle<int> result;
   result.left = EFBToScaledX(rc.left);
   result.top = EFBToScaledY(rc.top);
-  result.right = EFBToScaledX(rc.right);
-  result.bottom = EFBToScaledY(rc.bottom);
+  // Round the far edges up so a sub-native scale never collapses a rect to zero size.
+  result.right = static_cast<int>(std::ceil(rc.right * m_efb_scale));
+  result.bottom = static_cast<int>(std::ceil(rc.bottom * m_efb_scale));
   return result;
 }
 
-unsigned int FramebufferManager::GetEFBScale() const
+float FramebufferManager::GetEFBScale() const
 {
   return m_efb_scale;
 }
 
 int FramebufferManager::EFBToScaledX(int x) const
 {
-  return x * static_cast<int>(m_efb_scale);
+  return static_cast<int>(x * m_efb_scale);
 }
 
 int FramebufferManager::EFBToScaledY(int y) const
 {
-  return y * static_cast<int>(m_efb_scale);
+  return static_cast<int>(y * m_efb_scale);
 }
 
 float FramebufferManager::EFBToScaledXf(float x) const
@@ -214,6 +217,8 @@ std::tuple<u32, u32> FramebufferManager::CalculateTargetSize(int efb_scale)
 {
   if (efb_scale == EFB_SCALE_AUTO_INTEGRAL)
     m_efb_scale = g_presenter->AutoIntegralScale();
+  else if (efb_scale == EFB_SCALE_HALF)
+    m_efb_scale = 0.5f;
   else
     m_efb_scale = efb_scale;
 
@@ -221,8 +226,8 @@ std::tuple<u32, u32> FramebufferManager::CalculateTargetSize(int efb_scale)
   if (max_size < EFB_WIDTH * m_efb_scale)
     m_efb_scale = max_size / EFB_WIDTH;
 
-  u32 new_efb_width = std::max(EFB_WIDTH * static_cast<int>(m_efb_scale), 1u);
-  u32 new_efb_height = std::max(EFB_HEIGHT * static_cast<int>(m_efb_scale), 1u);
+  u32 new_efb_width = std::max(static_cast<u32>(EFB_WIDTH * m_efb_scale), 1u);
+  u32 new_efb_height = std::max(static_cast<u32>(EFB_HEIGHT * m_efb_scale), 1u);
 
   return std::make_tuple(new_efb_width, new_efb_height);
 }
@@ -988,7 +993,7 @@ void FramebufferManager::CreatePokeVertices(std::vector<EFBPokeVertex>* destinat
     // GPU will expand the point to a quad.
     const float cs_x = (static_cast<float>(x) + 0.5f) * cs_pixel_width - 1.0f;
     const float cs_y = 1.0f - (static_cast<float>(y) + 0.5f) * cs_pixel_height;
-    const float point_size = static_cast<float>(GetEFBScale());
+    const float point_size = std::max(GetEFBScale(), 1.0f);
     destination_list->push_back({{cs_x, cs_y, z, point_size}, color});
     return;
   }

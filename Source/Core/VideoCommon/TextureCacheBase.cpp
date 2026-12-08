@@ -936,10 +936,12 @@ RcTcacheEntry TextureCacheBase::DoPartialTextureUpdates(RcTcacheEntry& entry_to_
             entry->native_width != entry->GetWidth() || entry->native_height != entry->GetHeight())
         {
           ScaleTextureCacheEntryTo(
-              entry_to_update, g_framebuffer_manager->EFBToScaledX(entry_to_update->native_width),
-              g_framebuffer_manager->EFBToScaledY(entry_to_update->native_height));
-          ScaleTextureCacheEntryTo(entry, g_framebuffer_manager->EFBToScaledX(entry->native_width),
-                                   g_framebuffer_manager->EFBToScaledY(entry->native_height));
+              entry_to_update,
+              std::max(g_framebuffer_manager->EFBToScaledX(entry_to_update->native_width), 1),
+              std::max(g_framebuffer_manager->EFBToScaledY(entry_to_update->native_height), 1));
+          ScaleTextureCacheEntryTo(
+              entry, std::max(g_framebuffer_manager->EFBToScaledX(entry->native_width), 1),
+              std::max(g_framebuffer_manager->EFBToScaledY(entry->native_height), 1));
 
           src_x = g_framebuffer_manager->EFBToScaledX(src_x);
           src_y = g_framebuffer_manager->EFBToScaledY(src_y);
@@ -2016,9 +2018,10 @@ void TextureCacheBase::StitchXFBCopy(RcTcacheEntry& stitched_entry)
   // copies to be stitched together.
   if (create_upscaled_copy)
   {
-    ScaleTextureCacheEntryTo(stitched_entry,
-                             g_framebuffer_manager->EFBToScaledX(stitched_entry->native_width),
-                             g_framebuffer_manager->EFBToScaledY(stitched_entry->native_height));
+    ScaleTextureCacheEntryTo(
+        stitched_entry,
+        std::max(g_framebuffer_manager->EFBToScaledX(stitched_entry->native_width), 1),
+        std::max(g_framebuffer_manager->EFBToScaledY(stitched_entry->native_height), 1));
   }
 
   for (TCacheEntry* entry : candidates)
@@ -2233,8 +2236,8 @@ void TextureCacheBase::CopyRenderTargetToTexture(
   // For the latter, we keep the EFB resolution for the virtual XFB blit.
   u32 tex_w = width;
   u32 tex_h = height;
-  u32 scaled_tex_w = g_framebuffer_manager->EFBToScaledX(width);
-  u32 scaled_tex_h = g_framebuffer_manager->EFBToScaledY(height);
+  u32 scaled_tex_w = std::max(g_framebuffer_manager->EFBToScaledX(width), 1);
+  u32 scaled_tex_h = std::max(g_framebuffer_manager->EFBToScaledY(height), 1);
 
   if (scaleByHalf)
   {
@@ -2244,9 +2247,11 @@ void TextureCacheBase::CopyRenderTargetToTexture(
     scaled_tex_h /= 2;
   }
 
-  if (!is_xfb_copy && !g_ActiveConfig.bCopyEFBScaled)
+  if ((!is_xfb_copy && !g_ActiveConfig.bCopyEFBScaled) ||
+      (is_xfb_copy && g_framebuffer_manager->GetEFBScale() < 1.0f))
   {
-    // No upscaling
+    // No upscaling. Below native resolution XFB copies stay at native size as well:
+    // sub-native XFB textures were presented as a single flat color (Animal Crossing).
     scaled_tex_w = tex_w;
     scaled_tex_h = tex_h;
   }
@@ -3147,7 +3152,7 @@ void TextureCacheBase::ApplyMaterialToCacheEntry(const VideoCommon::MaterialReso
   uniforms.source_layer = 0;
   uniforms.time = 0;
   uniforms.graphics_api = static_cast<s32>(g_backend_info.api_type);
-  uniforms.efb_scale = g_framebuffer_manager->GetEFBScale();
+  uniforms.efb_scale = static_cast<u32>(std::max(g_framebuffer_manager->GetEFBScale(), 1.0f));
 
   Common::UniqueBuffer<u8> uniform_buffer(custom_uniforms.size() + sizeof(uniforms));
   std::memcpy(uniform_buffer.data(), &uniforms, sizeof(uniforms));

@@ -204,19 +204,18 @@ void retro_get_system_info(retro_system_info* info)
 
 void retro_get_system_av_info(retro_system_av_info* info)
 {
-  int efbScale = Libretro::Options::GetCached<int>(
-    Libretro::Options::gfx_settings::EFB_SCALE);
+  const float efbScale = Libretro::Video::GetEfbScaleFactor();
 
   int base_height = Libretro::Video::GetAdjustedBaseHeight();
 
   // Fixed max (>= any runtime height) so base can grow via SET_GEOMETRY alone.
   int max_height = base_height > 576 ? base_height : 576;
 
-  info->geometry.base_width  = Libretro::Video::GetAdjustedBaseWidth() * efbScale;
-  info->geometry.base_height = base_height * efbScale;
+  info->geometry.base_width  = static_cast<unsigned>(Libretro::Video::GetAdjustedBaseWidth() * efbScale);
+  info->geometry.base_height = static_cast<unsigned>(base_height * efbScale);
 
-  info->geometry.max_width   = Libretro::Video::GetAdjustedBaseWidth() * efbScale;
-  info->geometry.max_height  = max_height * efbScale;
+  info->geometry.max_width   = static_cast<unsigned>(Libretro::Video::GetAdjustedBaseWidth() * efbScale);
+  info->geometry.max_height  = static_cast<unsigned>(max_height * efbScale);
 
   if (g_widescreen)
     Libretro::widescreen = g_widescreen->IsGameWidescreen() || g_Config.bWidescreenHack;
@@ -370,8 +369,7 @@ void retro_run(void)
 
   if (Libretro::Options::IsUpdated(Libretro::Options::gfx_settings::EFB_SCALE) || vr_resized)
   {
-    g_Config.iEFBScale = Libretro::Options::GetCached<int>(
-      Libretro::Options::gfx_settings::EFB_SCALE);
+    g_Config.iEFBScale = Libretro::Video::GetEfbScaleSetting();
 
     unsigned cmd = RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO;
     if (Libretro::Video::hw_render.context_type == RETRO_HW_CONTEXT_D3D11 ||

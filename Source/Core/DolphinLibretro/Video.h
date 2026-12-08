@@ -38,6 +38,10 @@ namespace Video
 {
 int GetAdjustedBaseWidth();
 int GetAdjustedBaseHeight();
+// Internal resolution factor from dolphin_efb_scale: 1..12, or 0.5 (half native).
+float GetEfbScaleFactor();
+// The same option as a VideoConfig::iEFBScale value (EFB_SCALE_HALF for 0.5).
+int GetEfbScaleSetting();
 void Init(void);
 bool Video_InitializeBackend();
 bool SetHWRender(retro_hw_context_type type, const int version_major = -1, const int version_minor = -1);
