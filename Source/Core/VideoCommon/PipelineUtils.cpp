@@ -99,6 +99,26 @@ GXPipelineUid ApplyDriverBugs(const GXPipelineUid& in)
   // force dual src off if we can't support it
   if (!g_backend_info.bSupportsDualSourceBlend)
   {
+    // Without dual-source blending (or framebuffer fetch) the shader has a single alpha output, so
+    // it can't give the blender the real source alpha and also write the constant destination
+    // alpha. Destination alpha would win and alpha-blended surfaces (shadows, sprites, foliage)
+    // would come out opaque, usually black. When the blend reads the source alpha, keep the real
+    // alpha for blending and give up the destination alpha write instead.
+    const auto reads_src_alpha = [&blend] {
+      const auto src = [](SrcBlendFactor f) {
+        return f == SrcBlendFactor::SrcAlpha || f == SrcBlendFactor::InvSrcAlpha;
+      };
+      const auto dst = [](DstBlendFactor f) {
+        return f == DstBlendFactor::SrcAlpha || f == DstBlendFactor::InvSrcAlpha;
+      };
+      return src(blend.src_factor) || src(blend.src_factor_alpha) || dst(blend.dst_factor) ||
+             dst(blend.dst_factor_alpha);
+    };
+    if (ps->useDstAlpha && blend.blend_enable && !g_backend_info.bSupportsFramebufferFetch &&
+        reads_src_alpha())
+    {
+      ps->useDstAlpha = false;
+    }
     ps->no_dual_src = true;
     blend.use_dual_src = false;
   }
